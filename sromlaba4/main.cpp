@@ -181,6 +181,48 @@ public:
         return z;
     }
 
+    int trace() const {
+        uint64_t res = 0;
+        for (size_t i = 0; i < M; ++i) {
+            res ^= getBit(i);
+        }
+        return static_cast<int>(res);
+    }
+
+    GF2mONB square() const {
+        GF2mONB res;
+        uint64_t um1 = (blocks[WORDS - 1] >> ((M - 1) % 64)) & 1ULL;
+
+        res.blocks[0] = (blocks[0] << 1) | um1;
+        for (size_t w = 1; w < WORDS; ++w) {
+            res.blocks[w] = (blocks[w] << 1) | (blocks[w - 1] >> 63);
+        }
+        res.blocks[WORDS - 1] &= TOP_MASK;
+        return res;
+    }
+
+    GF2mONB pow(const GF2mONB& exp) const {
+        GF2mONB res = GF2mONB::one();
+
+        for (size_t i = 0; i < M; ++i) {
+            res = res.square();
+            if (exp.getBit(i)) {
+                res = res * (*this);
+            }
+        }
+        return res;
+    }
+
+    GF2mONB inverse() const {
+        if (*this == GF2mONB::zero()) {
+            throw invalid_argument("Zero element has no inverse");
+        }
+
+        GF2mONB exp = GF2mONB::one();
+        exp.blocks[WORDS - 1] &= ~(1ULL << ((M - 1) % 64));
+        return pow(exp);
+    }
+
 private:
     array<uint64_t, WORDS> blocks;
 };
