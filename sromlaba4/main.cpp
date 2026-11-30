@@ -25,11 +25,11 @@ uint64_t modPow(uint64_t base, uint64_t exp, uint64_t mod) {
 
 bool checkONBType2(uint64_t m) {
     uint64_t p = 2 * m + 1;
-    cout << "Checking ONB Type 2 for m = " << m << ":\n";
+    cout << "Checking for m = " << m << ":\n";
     cout << "1) p = 2m + 1 = " << p << " -> ";
 
     if (!isPrime(p)) {
-        cout << "NOT prime. ONB Type 2 does not exist.\n";
+        cout << "NOT prime.\n";
         return false;
     }
     cout << "PRIME.\n";
@@ -85,7 +85,7 @@ public:
 
     static GF2mONB fromString(const string& binStr) {
         if (binStr.size() > M) {
-            throw invalid_argument("string more than 293!");
+            throw invalid_argument("string more than 293");
         }
 
         GF2mONB res;
@@ -95,10 +95,90 @@ public:
                 res.blocks[i / 64] |= (1ULL << (i % 64));
             }
             else if (c != '0') {
-                throw invalid_argument("Only '0' and '1'!");
+                throw invalid_argument("Only '0' and '1'");
             }
         }
         return res;
+    }
+
+    GF2mONB operator+(const GF2mONB& other) const {
+        GF2mONB res;
+        for (size_t i = 0; i < WORDS; ++i) {
+            res.blocks[i] = blocks[i] ^ other.blocks[i];
+        }
+        return res;
+    }
+
+    uint64_t getBit(size_t i) const {
+        return (blocks[i / 64] >> (i % 64)) & 1ULL;
+    }
+
+    GF2mONB cyclicShiftLeft1() const {
+        GF2mONB res;
+        uint64_t u0 = blocks[0] & 1ULL;
+
+        for (size_t w = 0; w < WORDS - 1; ++w) {
+            res.blocks[w] = (blocks[w] >> 1) | ((blocks[w + 1] & 1ULL) << 63);
+        }
+        res.blocks[WORDS - 1] = (blocks[WORDS - 1] >> 1) | (u0 << ((M - 1) % 64));
+        return res;
+    }
+
+    static const array<vector<size_t>, M>& getLambda() {
+        static array<vector<size_t>, M> lambda;
+        static bool initialized = false;
+
+        if (!initialized) {
+            constexpr uint64_t p = 2 * M + 1;
+            array<uint64_t, M> pow2;
+            pow2[0] = 1;
+            for (size_t i = 1; i < M; ++i) {
+                pow2[i] = (pow2[i - 1] * 2) % p;
+            }
+
+            for (size_t i = 0; i < M; ++i) {
+                for (size_t j = 0; j < M; ++j) {
+                    uint64_t a = pow2[i];
+                    uint64_t b = pow2[j];
+
+                    bool c1 = (a + b) % p == 1;
+                    bool c2 = (a + p - b) % p == 1;
+                    bool c3 = (b + p - a) % p == 1;
+                    bool c4 = (2 * p - a - b) % p == 1;
+
+                    if (c1 || c2 || c3 || c4) {
+                        lambda[i].push_back(j);
+                    }
+                }
+            }
+            initialized = true;
+        }
+        return lambda;
+    }
+
+    GF2mONB operator*(const GF2mONB& other) const {
+        const auto& lambda = getLambda();
+        GF2mONB z;
+        GF2mONB u = *this;
+        GF2mONB v = other;
+
+        for (size_t k = 0; k < M; ++k) {
+            uint64_t zk = 0;
+            for (size_t i = 0; i < M; ++i) {
+                if (u.getBit(i)) {
+                    for (size_t j : lambda[i]) {
+                        zk ^= v.getBit(j);
+                    }
+                }
+            }
+            if (zk) {
+                z.blocks[k / 64] |= (1ULL << (k % 64));
+            }
+
+            u = u.cyclicShiftLeft1();
+            v = v.cyclicShiftLeft1();
+        }
+        return z;
     }
 
 private:
