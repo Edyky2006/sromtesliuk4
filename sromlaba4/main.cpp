@@ -399,3 +399,101 @@ void test2() {
     cout << "a^exp     = " << a.pow(expElem).toHex() << "\n";
     cout << "a^(-1)    = " << a.inverse().toHex() << "\n";
 }
+
+GF2mONB randomGF2mONB(mt19937_64& rng) {
+    string s;
+    s.reserve(GF2mONB::M);
+    for (size_t i = 0; i < GF2mONB::M; ++i) {
+        s.push_back((rng() & 1ULL) ? '1' : '0');
+    }
+    GF2mONB res = GF2mONB::fromString(s);
+    return (res == GF2mONB::zero()) ? GF2mONB::one() : res;
+}
+
+template <typename Func>
+void benchmarkOp(const string& name, size_t iterations, Func func) {
+    auto tStart = chrono::high_resolution_clock::now();
+    uint64_t cStart = __rdtsc();
+
+    for (size_t i = 0; i < iterations; ++i) {
+        func(i);
+    }
+
+    uint64_t cEnd = __rdtsc();
+    auto tEnd = chrono::high_resolution_clock::now();
+
+    double avgNs = chrono::duration<double, nano>(tEnd - tStart).count() / iterations;
+    double avgCycles = static_cast<double>(cEnd - cStart) / iterations;
+
+    cout << left << setw(22) << name
+         << right << setw(12) << iterations
+         << setw(16) << fixed << setprecision(1) << avgNs
+         << setw(16) << fixed << setprecision(1) << avgCycles << "\n";
+}
+
+void runBenchmarks() {
+    cout << "\n=== Benchmarks ===\n";
+
+    mt19937_64 rng(42);
+    constexpr size_t POOL = 256;
+    vector<GF2mONB> A(POOL), B(POOL), E(POOL);
+    for (size_t i = 0; i < POOL; ++i) {
+        A[i] = randomGF2mONB(rng);
+        B[i] = randomGF2mONB(rng);
+        E[i] = randomGF2mONB(rng);
+    }
+
+    GF2mONB sink = A[0] * B[0];
+    int traceSink = 0;
+
+    cout << left << setw(22) << "Operation"
+         << right << setw(12) << "Iterations"
+         << setw(16) << "Avg Time (ns)"
+         << setw(16) << "Avg Cycles" << "\n";
+    cout << string(66, '-') << "\n";
+
+    benchmarkOp("Addition (a + b)", 1000000, [&](size_t i) {
+        sink = sink + (A[i & 255] + B[i & 255]);
+    });
+
+    benchmarkOp("Squaring (a^2)", 1000000, [&](size_t i) {
+        sink = sink + A[i & 255].square();
+    });
+
+    benchmarkOp("Trace Tr(a)", 1000000, [&](size_t i) {
+        traceSink ^= A[i & 255].trace();
+    });
+
+    benchmarkOp("Multiplication (a*b)", 1000, [&](size_t i) {
+        sink = sink + (A[i & 255] * B[i & 255]);
+    });
+
+    benchmarkOp("Pow (a^e)", 10, [&](size_t i) {
+        sink = sink + A[i & 255].pow(E[i & 255]);
+    });
+
+    benchmarkOp("Inverse (a^-1)", 10, [&](size_t i) {
+        sink = sink + A[i & 255].inverse();
+    });
+
+    volatile int keepTrace = traceSink;
+    volatile bool keepSink = (sink == GF2mONB::zero());
+}
+
+int main() {
+    checkONBType2(293);
+    cout << "\n";
+
+    testAddition();
+    testMultiplication();
+    testSquaring();
+    testTrace();
+    testPow();
+    testInverse();
+
+    runBenchmarks();
+
+    test2();
+
+    return 0;
+}
